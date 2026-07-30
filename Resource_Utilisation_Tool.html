@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Resource Utilisation Report Generator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0f14;
+    --surface: #14171f;
+    --surface2: #1c2030;
+    --border: #252a38;
+    --accent: #4f8ef7;
+    --accent2: #7b5ea7;
+    --green: #3ecf74;
+    --yellow: #f5c842;
+    --red: #f76b6b;
+    --text: #e8eaf0;
+    --muted: #6b7280;
+    --mono: 'DM Mono', monospace;
+    --sans: 'Syne', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    padding: 40px 20px;
+  }
+
+  .grid-bg {
+    position: fixed; inset: 0; z-index: 0;
+    background-image:
+      linear-gradient(rgba(79,142,247,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(79,142,247,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+
+  .container {
+    max-width: 900px;
+    margin: 0 auto;
+    position: relative; z-index: 1;
+  }
+
+  header {
+    margin-bottom: 48px;
+    text-align: center;
+  }
+
+  .tag {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: rgba(79,142,247,0.1);
+    border: 1px solid rgba(79,142,247,0.2);
+    padding: 4px 12px;
+    border-radius: 2px;
+    margin-bottom: 16px;
+  }
+
+  h1 {
+    font-size: clamp(28px, 5vw, 44px);
+    font-weight: 800;
+    line-height: 1.1;
+    background: linear-gradient(135deg, #e8eaf0 0%, #4f8ef7 60%, #7b5ea7 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 12px;
+  }
+
+  .subtitle {
+    color: var(--muted);
+    font-size: 14px;
+    font-family: var(--mono);
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    margin-bottom: 20px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0.4;
+  }
+
+  .card-title {
+    font-size: 13px;
+    font-family: var(--mono);
+    color: var(--accent);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .card-title .num {
+    background: rgba(79,142,247,0.15);
+    border: 1px solid rgba(79,142,247,0.3);
+    color: var(--accent);
+    width: 22px; height: 22px;
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 500;
+  }
+
+  /* File Upload */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    padding: 40px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: var(--surface2);
+  }
+
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(79,142,247,0.05);
+  }
+
+  .upload-zone.has-file {
+    border-color: var(--green);
+    background: rgba(62,207,116,0.05);
+  }
+
+  .upload-icon {
+    font-size: 36px;
+    margin-bottom: 12px;
+    display: block;
+  }
+
+  .upload-text {
+    font-size: 14px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  .upload-text strong { color: var(--text); }
+
+  #fileInput { display: none; }
+
+  .file-info {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 10px 14px;
+    background: rgba(62,207,116,0.1);
+    border: 1px solid rgba(62,207,116,0.2);
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--green);
+  }
+
+  /* Month selector */
+  .month-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+    gap: 8px;
+  }
+
+  .month-btn {
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-align: center;
+  }
+
+  .month-btn:hover { border-color: var(--accent); color: var(--text); }
+  .month-btn.active {
+    background: rgba(79,142,247,0.15);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* Members textarea */
+  textarea {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    resize: vertical;
+    min-height: 160px;
+    transition: border-color 0.2s;
+    line-height: 1.8;
+  }
+
+  textarea:focus { outline: none; border-color: var(--accent); }
+  textarea::placeholder { color: var(--muted); }
+
+  .hint {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+
+  /* Working days input */
+  .inline-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .inline-label {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  input[type="number"] {
+    width: 80px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    text-align: center;
+  }
+
+  input[type="number"]:focus { outline: none; border-color: var(--accent); }
+
+  /* Generate button */
+  .btn-generate {
+    width: 100%;
+    padding: 16px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none;
+    border-radius: 8px;
+    color: white;
+    font-family: var(--sans);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.2s;
+    margin-top: 8px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-generate:hover { opacity: 0.9; transform: translateY(-1px); box-shadow: 0 8px 24px rgba(79,142,247,0.3); }
+  .btn-generate:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  /* Results */
+  #results { display: none; }
+
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .stat-box {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    text-align: center;
+  }
+
+  .stat-val {
+    font-size: 28px;
+    font-weight: 800;
+    font-family: var(--mono);
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+
+  .stat-label {
+    font-size: 11px;
+    font-family: var(--mono);
+    color: var(--muted);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  /* Table */
+  .table-wrap {
+    overflow-x: auto;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  thead th {
+    background: var(--surface2);
+    padding: 12px 16px;
+    text-align: left;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  tbody tr {
+    border-bottom: 1px solid rgba(37,42,56,0.6);
+    transition: background 0.1s;
+  }
+
+  tbody tr:hover { background: rgba(79,142,247,0.04); }
+  tbody tr:last-child { border-bottom: none; }
+
+  td {
+    padding: 11px 16px;
+    font-family: var(--mono);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  td.name { color: var(--text); font-weight: 500; font-size: 13px; font-family: var(--sans); }
+  td.num-cell { color: var(--accent); }
+
+  .badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-family: var(--mono);
+    font-weight: 500;
+  }
+
+  .badge.high { background: rgba(62,207,116,0.15); color: var(--green); border: 1px solid rgba(62,207,116,0.3); }
+  .badge.medium { background: rgba(245,200,66,0.15); color: var(--yellow); border: 1px solid rgba(245,200,66,0.3); }
+  .badge.low { background: rgba(247,107,107,0.15); color: var(--red); border: 1px solid rgba(247,107,107,0.3); }
+
+  .pct-bar-wrap {
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  .pct-bar {
+    width: 80px; height: 5px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .pct-fill {
+    height: 100%; border-radius: 3px;
+    transition: width 0.6s ease;
+  }
+
+  /* Download */
+  .btn-download {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 20px;
+    background: rgba(62,207,116,0.1);
+    border: 1px solid rgba(62,207,116,0.3);
+    border-radius: 6px;
+    color: var(--green);
+    font-family: var(--mono);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-decoration: none;
+  }
+
+  .btn-download:hover { background: rgba(62,207,116,0.2); }
+
+  .result-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 16px; flex-wrap: wrap; gap: 10px;
+  }
+
+  .result-title {
+    font-size: 16px; font-weight: 700;
+    color: var(--text);
+  }
+
+  .error-msg {
+    background: rgba(247,107,107,0.1);
+    border: 1px solid rgba(247,107,107,0.3);
+    color: var(--red);
+    padding: 12px 16px;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+    display: none;
+    margin-top: 12px;
+  }
+
+  .tfoot-row td {
+    background: rgba(79,142,247,0.06);
+    border-top: 1px solid var(--border);
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  @keyframes fadeIn { from { opacity:0; transform: translateY(10px); } to { opacity:1; transform: none; } }
+  .fade-in { animation: fadeIn 0.4s ease forwards; }
+</style>
+</head>
+<body>
+<div class="grid-bg"></div>
+<div class="container">
+  <header>
+    <div class="tag">Internal Tool</div>
+    <h1>Resource Utilisation<br>Report Generator</h1>
+    <p class="subtitle">Upload · Configure · Export</p>
+  </header>
+
+  <!-- Step 1: Upload -->
+  <div class="card">
+    <div class="card-title"><span class="num">1</span> Upload Excel File</div>
+    <div class="upload-zone" id="uploadZone">
+      <span class="upload-icon">📊</span>
+      <div class="upload-text"><strong>Click to upload</strong> or drag & drop</div>
+      <div class="upload-text" style="margin-top:6px;">Supports .xlsx files with a <strong>Master Plan</strong> sheet</div>
+      <input type="file" id="fileInput" accept=".xlsx,.xls">
+    </div>
+    <div class="file-info" id="fileInfo">
+      <span>✅</span> <span id="fileName"></span>
+      <span style="color:var(--muted);margin-left:auto;" id="sheetInfo"></span>
+    </div>
+    <div class="error-msg" id="uploadError"></div>
+  </div>
+
+  <!-- Step 2: Month -->
+  <div class="card">
+    <div class="card-title"><span class="num">2</span> Select Month</div>
+    <div class="month-grid" id="monthGrid"></div>
+  </div>
+
+  <!-- Step 3: Members -->
+  <div class="card">
+    <div class="card-title"><span class="num">3</span> Member List</div>
+    <textarea id="memberList" placeholder="Enter one member name per line:&#10;Sunil&#10;Faiz&#10;Digvijay&#10;..."></textarea>
+    <div class="hint">⟶ One name per line. Members with no data will show 0%.</div>
+  </div>
+
+  <!-- Step 4: Config -->
+  <div class="card">
+    <div class="card-title"><span class="num">4</span> Configuration</div>
+    <div class="inline-row">
+      <span class="inline-label">Working days baseline:</span>
+      <input type="number" id="workingDays" value="22" min="1" max="31">
+      <span class="inline-label">days/month</span>
+    </div>
+  </div>
+
+  <button class="btn-generate" id="generateBtn" onclick="generateReport()">
+    ⚡ GENERATE REPORT
+  </button>
+
+  <!-- Results -->
+  <div id="results" style="margin-top:32px;">
+    <div class="result-header">
+      <div class="result-title" id="resultTitle"></div>
+      <button class="btn-download" onclick="downloadExcel()">⬇ Download Excel</button>
+    </div>
+
+    <div class="stats-row" id="statsRow"></div>
+
+    <div class="table-wrap">
+      <table id="reportTable">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Member</th>
+            <th>Month</th>
+            <th>Total Efforts (Mandays)</th>
+            <th>Utilisation %</th>
+            <th>Progress</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="reportBody"></tbody>
+        <tfoot id="reportFoot"></tfoot>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+let workbookData = null;
+let reportData = [];
+let selectedMonth = null;
+let selectedYear = null;
+
+// Month grid
+const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const years = [2025, 2026];
+const grid = document.getElementById('monthGrid');
+
+years.forEach(yr => {
+  months.forEach((mo, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'month-btn';
+    btn.textContent = `${mo}-${String(yr).slice(2)}`;
+    btn.dataset.month = idx + 1;
+    btn.dataset.year = yr;
+    btn.onclick = () => {
+      document.querySelectorAll('.month-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedMonth = parseInt(btn.dataset.month);
+      selectedYear = parseInt(btn.dataset.year);
+    };
+    // Default: Mar-26
+    if (mo === 'Mar' && yr === 2026) {
+      btn.classList.add('active');
+      selectedMonth = 3;
+      selectedYear = 2026;
+    }
+    grid.appendChild(btn);
+  });
+});
+
+// File upload
+const uploadZone = document.getElementById('uploadZone');
+const fileInput = document.getElementById('fileInput');
+
+uploadZone.onclick = () => fileInput.click();
+uploadZone.ondragover = e => { e.preventDefault(); uploadZone.classList.add('drag-over'); };
+uploadZone.ondragleave = () => uploadZone.classList.remove('drag-over');
+uploadZone.ondrop = e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  handleFile(e.dataTransfer.files[0]);
+};
+fileInput.onchange = e => handleFile(e.target.files[0]);
+
+function handleFile(file) {
+  if (!file) return;
+  const err = document.getElementById('uploadError');
+  err.style.display = 'none';
+
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+      const sheetName = wb.SheetNames.find(s => s.toLowerCase().includes('master')) || wb.SheetNames[0];
+      const ws = wb.Sheets[sheetName];
+      const data = XLSX.utils.sheet_to_json(ws, { raw: false, dateNF: 'yyyy-mm-dd' });
+
+      if (!data.length) throw new Error('Sheet appears empty.');
+
+      const cols = Object.keys(data[0]);
+      const hasRequired = cols.some(c => c.includes('Member')) &&
+                          cols.some(c => c.includes('Actual Start')) &&
+                          cols.some(c => c.includes('Actual End')) &&
+                          cols.some(c => c.includes('Effort'));
+
+      if (!hasRequired) throw new Error('Required columns not found. Need: Member, Actual Start Date, Actual End Date, Total Effort (Mandays).');
+
+      workbookData = data;
+      uploadZone.classList.add('has-file');
+      document.getElementById('fileInfo').style.display = 'flex';
+      document.getElementById('fileName').textContent = file.name;
+      document.getElementById('sheetInfo').textContent = `Sheet: "${sheetName}" · ${data.length} rows`;
+    } catch(ex) {
+      err.textContent = '⚠ ' + ex.message;
+      err.style.display = 'block';
+      workbookData = null;
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function parseDate(val) {
+  if (!val) return null;
+  if (val instanceof Date) return val;
+  const d = new Date(val);
+  return isNaN(d) ? null : d;
+}
+
+function generateReport() {
+  if (!workbookData) { alert('Please upload an Excel file first.'); return; }
+  if (!selectedMonth || !selectedYear) { alert('Please select a month.'); return; }
+
+  const memberText = document.getElementById('memberList').value.trim();
+  if (!memberText) { alert('Please enter at least one member name.'); return; }
+
+  const members = memberText.split('\n').map(m => m.trim()).filter(Boolean);
+  const workingDays = parseInt(document.getElementById('workingDays').value) || 22;
+
+  const marStart = new Date(selectedYear, selectedMonth - 1, 1);
+  const marEnd = new Date(selectedYear, selectedMonth, 0);
+
+  // Find column keys
+  const sample = workbookData[0];
+  const memberKey = Object.keys(sample).find(k => k.toLowerCase().includes('member'));
+  const startKey = Object.keys(sample).find(k => k.toLowerCase().includes('actual start'));
+  const endKey = Object.keys(sample).find(k => k.toLowerCase().includes('actual end'));
+  const effortKey = Object.keys(sample).find(k => k.toLowerCase().includes('effort'));
+
+  // Aggregate efforts per member for selected month
+  const effortMap = {};
+
+  workbookData.forEach(row => {
+    const member = (row[memberKey] || '').trim();
+    if (!members.includes(member)) return;
+
+    const start = parseDate(row[startKey]);
+    const end = parseDate(row[endKey]);
+    if (!start || !end) return;
+
+    if (start > marEnd || end < marStart) return;
+
+    const effort = parseFloat(row[effortKey]) || 0;
+    effortMap[member] = (effortMap[member] || 0) + effort;
+  });
+
+  const monthLabel = `${months[selectedMonth-1]}-${String(selectedYear).slice(2)}`;
+
+  reportData = members.map((m, i) => {
+    const efforts = parseFloat((effortMap[m] || 0).toFixed(2));
+    const pct = parseFloat(((efforts / workingDays) * 100).toFixed(2));
+    return { sr: i+1, member: m, month: monthLabel, efforts, pct };
+  });
+
+  renderReport(monthLabel, workingDays);
+}
+
+function getStatus(pct) {
+  if (pct >= 80) return 'High';
+  if (pct >= 40) return 'Medium';
+  return 'Low';
+}
+
+function getColor(pct) {
+  if (pct >= 80) return 'var(--green)';
+  if (pct >= 40) return 'var(--yellow)';
+  return 'var(--red)';
+}
+
+function renderReport(monthLabel, workingDays) {
+  const results = document.getElementById('results');
+  results.style.display = 'block';
+  results.classList.add('fade-in');
+
+  document.getElementById('resultTitle').textContent = `Resource Utilisation — ${monthLabel}`;
+
+  const totalEfforts = reportData.reduce((s, r) => s + r.efforts, 0);
+  const avgPct = reportData.reduce((s, r) => s + r.pct, 0) / reportData.length;
+  const highCount = reportData.filter(r => r.pct >= 80).length;
+  const zeroCount = reportData.filter(r => r.pct === 0).length;
+
+  document.getElementById('statsRow').innerHTML = `
+    <div class="stat-box">
+      <div class="stat-val" style="color:var(--accent)">${reportData.length}</div>
+      <div class="stat-label">Members</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-val" style="color:var(--text)">${totalEfforts.toFixed(1)}</div>
+      <div class="stat-label">Total Mandays</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-val" style="color:${avgPct >= 80 ? 'var(--green)' : avgPct >= 40 ? 'var(--yellow)' : 'var(--red)'}">${avgPct.toFixed(1)}%</div>
+      <div class="stat-label">Avg Utilisation</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-val" style="color:var(--green)">${highCount}</div>
+      <div class="stat-label">High (≥80%)</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-val" style="color:var(--red)">${zeroCount}</div>
+      <div class="stat-label">Zero Utilisation</div>
+    </div>
+  `;
+
+  const tbody = document.getElementById('reportBody');
+  tbody.innerHTML = '';
+  reportData.forEach(r => {
+    const status = getStatus(r.pct);
+    const color = getColor(r.pct);
+    const barWidth = Math.min(r.pct, 100).toFixed(1);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td style="color:var(--muted)">${r.sr}</td>
+      <td class="name">${r.member}</td>
+      <td style="color:var(--muted)">${r.month}</td>
+      <td class="num-cell">${r.efforts}</td>
+      <td class="num-cell">${r.pct.toFixed(2)}%</td>
+      <td>
+        <div class="pct-bar-wrap">
+          <div class="pct-bar">
+            <div class="pct-fill" style="width:${barWidth}%;background:${color}"></div>
+          </div>
+        </div>
+      </td>
+      <td><span class="badge ${status.toLowerCase()}">${status}</span></td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  const tfoot = document.getElementById('reportFoot');
+  tfoot.innerHTML = `
+    <tr class="tfoot-row">
+      <td></td>
+      <td style="font-family:var(--sans);font-weight:700;">TOTAL / AVG</td>
+      <td>${monthLabel}</td>
+      <td>${totalEfforts.toFixed(2)}</td>
+      <td>${avgPct.toFixed(2)}%</td>
+      <td></td>
+      <td></td>
+    </tr>
+  `;
+
+  results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function downloadExcel() {
+  if (!reportData.length) return;
+
+  const wb = XLSX.utils.book_new();
+
+  // Header rows
+  const rows = [
+    [`Resource Utilisation Report — ${reportData[0]?.month || ''}`],
+    [`Working Days Baseline: ${document.getElementById('workingDays').value} days | Utilisation % = (Total Efforts / Working Days) × 100`],
+    [],
+    ['Sr. No', 'Member', 'Month', 'Total Efforts (Mandays)', 'Utilisation %', 'Status']
+  ];
+
+  reportData.forEach(r => {
+    rows.push([r.sr, r.member, r.month, r.efforts, r.pct.toFixed(2) + '%', getStatus(r.pct)]);
+  });
+
+  const totalEfforts = reportData.reduce((s, r) => s + r.efforts, 0);
+  const avgPct = reportData.reduce((s, r) => s + r.pct, 0) / reportData.length;
+  rows.push(['', 'TOTAL / AVERAGE', reportData[0]?.month || '', totalEfforts.toFixed(2), avgPct.toFixed(2) + '%', '']);
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+
+  ws['!cols'] = [
+    { wch: 8 }, { wch: 22 }, { wch: 12 }, { wch: 24 }, { wch: 16 }, { wch: 12 }
+  ];
+
+  XLSX.utils.book_append_sheet(wb, ws, 'Resource Utilisation');
+  XLSX.writeFile(wb, `Resource_Utilisation_${reportData[0]?.month || 'Report'}.xlsx`);
+}
+</script>
+</body>
+</html>
